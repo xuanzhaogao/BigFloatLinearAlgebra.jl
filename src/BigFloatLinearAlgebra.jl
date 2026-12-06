@@ -6,6 +6,7 @@ using Quadmath: Float128
 
 export Float128, GemmWorkspace, gemm, gemm!, gemv, gemv!, syrk!, trsm!
 export GMRESWorkspace, gmres, gmres!
+export CGWorkspace, cg, cg!
 
 const HighPrecision = Union{BigFloat,Float128}
 
@@ -38,6 +39,9 @@ end
 include("quad_simd.jl")
 include("multiply.jl")
 include("factorizations.jl")
+include("symmetric_eigen.jl")
+include("krylov.jl")
 include("gmres.jl")
+include("cg.jl")
 
 end

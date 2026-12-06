@@ -79,6 +79,13 @@ using BigFloatLinearAlgebra: Float128, GMRESWorkspace, gmres, gmres!, gemv
                 transposed = gmres(transpose(A), gemv(transpose(A), expected))
                 @test transposed.converged && isapprox(transposed.x, expected; rtol=128eps(T))
 
+                raw = T[4 1; NaN 3]
+                symmetric = LinearAlgebra.Symmetric(raw, :U)
+                fitted = gmres(symmetric, T[9, 5]; rtol=128eps(T))
+                @test fitted.converged && isapprox(fitted.x, T[2, 1]; rtol=128eps(T))
+                @test_throws ArgumentError gmres!(view(raw, :, 1), symmetric, T[9, 5])
+                @test isequal(raw, T[4 1; NaN 3])
+
                 @test_throws DimensionMismatch gmres(A, T[1, 2])
                 @test_throws DimensionMismatch gmres(A[:, 1:2], b)
                 @test_throws DimensionMismatch gmres!(zeros(T, 2), A, b)

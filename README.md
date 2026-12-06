@@ -35,6 +35,9 @@ K = GMRESWorkspace(BigFloat, length(b); restart=2, precision=384)
 result = gmres(A, b; restart=2, precision=384, workspace=K,
                rtol=BigFloat("1e-100"))
 result.converged && result.x ≈ x
+
+E = HP.eigen(Symmetric(A); precision=384)
+cg_result = cg(Symmetric(A), b; precision=384)
 ```
 
 `gemm!(C, A, B, α, β)` and `gemv!(y, A, x, α, β)` compute
@@ -50,6 +53,10 @@ updates the selected triangle with `α*A*A' + β*C`. LU uses partial
 pivoting. LU, Cholesky and Householder QR use blocked GEMM updates. QR
 can solve full-column-rank overdetermined systems. The SVD and singular
 value routines use GenericLinearAlgebra.jl.
+
+Use `HP.eigen` or `HP.eigvals` for real symmetric eigensystems. Use `cg`
+or `cg!` for symmetric positive-definite systems. A `CGWorkspace` retains
+the linear-size buffers for repeated solves.
 
 `gmres` starts from zero, and `gmres!` uses its destination as the initial
 guess. Both return the iterate, convergence flag, iteration count, and true
@@ -88,9 +95,10 @@ julia --project --threads=4 -e 'using Pkg; Pkg.test()'
 julia --project --threads=4 benchmark/multiply.jl 192 3 1
 ```
 
-The benchmark takes the matrix order, repetitions, and BLAS thread count.
-It reports elapsed time and allocation bytes for preallocated GEMM and GEMV
-against Julia's generic multiplication.
+The benchmark takes a square order or `mxkxn` shape, repetitions, and
+BLAS thread count. Append `gemm` or `gemv` to measure one operation. The
+script reports time and allocation bytes for preallocated outputs against
+Julia's generic multiplication.
 
 ## Build the manual
 

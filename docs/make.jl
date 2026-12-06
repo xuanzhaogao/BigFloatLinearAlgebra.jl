@@ -8,6 +8,7 @@ makedocs(;
     checkdocs=:all,
     pages=[
         "Getting started" => "index.md",
+        "Symmetric problems" => "symmetric.md",
         "Precision and performance" => "performance.md",
         "API reference" => "api.md",
     ],

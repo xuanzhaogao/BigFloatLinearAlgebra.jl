@@ -48,6 +48,28 @@ end
             @test vec(C) == [tiny, -tiny]
         end
 
+        @testset "Seven digits across partial tiles" begin
+            m, n, k = 129, 131, 259
+            A = zeros(Float128, m, k)
+            B = zeros(Float128, k, n)
+            row_signs = [isodd(i) ? one128 : -one128 for i in 1:m]
+            col_values = [ldexp(isodd(j) ? one128 : -one128, j % 7) for j in 1:n]
+            tiny = ldexp(one128, -146)
+            A[:, 1] .= row_signs
+            A[:, 129] .= -row_signs
+            A[:, k - 1] .= row_signs
+            A[:, k] .= tiny .* row_signs
+            B[1, :] .= ldexp.(col_values, -40)
+            B[129, :] .= B[1, :]
+            B[k - 1, :] .= tiny .* col_values
+            B[k, :] .= col_values
+            C = Matrix{Float128}(undef, m, n)
+            α = Float128(3) / 2
+            expected = [α * (2tiny) * s * b for s in row_signs, b in col_values]
+            @test simd!(C, A, B, α, zero128)
+            @test C == expected
+        end
+
         @testset "Rounding ties and a distant sticky bit" begin
             half_ulp = ldexp(one128, -113)
             sticky_bit = ldexp(one128, -145)

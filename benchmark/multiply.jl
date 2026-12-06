@@ -29,39 +29,52 @@ function report(f, label, repetitions)
     @printf("  %-30s %9.3f ms   %11d B\n", label, 1000 * sample.time, sample.bytes)
 end
 
-function run_case(T, n, repetitions)
+function run_case(T, m, k, n, repetitions, operation)
     rng = MersenneTwister(42)
-    A = random_matrix(rng, T, n, n)
-    B = random_matrix(rng, T, n, n)
-    C = similar(A)
-    x = copy(view(B, :, 1))
-    y = similar(x)
+    A = random_matrix(rng, T, m, k)
     workspace = GemmWorkspace(T)
-    println(T, " / ", precision(T), " bits / ", n, "×", n)
-    report(() -> mul!(C, A, B), "LinearAlgebra GEMM", repetitions)
-    report("scalar GEMM, one worker", repetitions) do
-        gemm!(C, A, B; algorithm=:scalar, threaded=false, workspace=workspace)
+    println(T, " / ", precision(T), " bits")
+    if operation != "gemv"
+        B = random_matrix(rng, T, k, n)
+        C = Matrix{T}(undef, m, n)
+        println("  GEMM ", m, "×", k, " by ", k, "×", n)
+        report(() -> mul!(C, A, B), "LinearAlgebra GEMM", repetitions)
+        report("scalar GEMM, one worker", repetitions) do
+            gemm!(C, A, B; algorithm=:scalar, threaded=false, workspace=workspace)
+        end
+        report("scalar GEMM, Julia threads", repetitions) do
+            gemm!(C, A, B; algorithm=:scalar, threaded=true, workspace=workspace)
+        end
+        if T === Float128
+            report(() -> gemm!(C, A, B; algorithm=:simd), "GEMM, SIMD requested", repetitions)
+        end
     end
-    report("scalar GEMM, Julia threads", repetitions) do
-        gemm!(C, A, B; algorithm=:scalar, threaded=true, workspace=workspace)
+    if operation != "gemm"
+        x = vec(random_matrix(rng, T, k, 1))
+        y = Vector{T}(undef, m)
+        println("  GEMV ", m, "×", k)
+        report(() -> mul!(y, A, x), "LinearAlgebra GEMV", repetitions)
+        report(() -> gemv!(y, A, x; threaded=false, workspace), "GEMV, one worker", repetitions)
+        report(() -> gemv!(y, A, x; threaded=true, workspace), "GEMV, Julia threads", repetitions)
     end
-    if T === Float128
-        report(() -> gemm!(C, A, B; algorithm=:simd), "SIMD GEMM", repetitions)
-    end
-    report(() -> mul!(y, A, x), "LinearAlgebra GEMV", repetitions)
-    report(() -> gemv!(y, A, x; threaded=false, workspace), "GEMV, one worker", repetitions)
-    report(() -> gemv!(y, A, x; threaded=true, workspace), "GEMV, Julia threads", repetitions)
 end
 
-n = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 192
-repetitions = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 3
-blas_threads = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : 1
-n >= 1 && repetitions >= 1 && blas_threads >= 1 || throw(ArgumentError("expected positive integers"))
+dimensions = parse.(Int, split(get(ARGS, 1, "192"), 'x'))
+if length(dimensions) == 1
+    dimensions = fill(only(dimensions), 3)
+end
+length(dimensions) == 3 && all(>(0), dimensions) ||
+    throw(ArgumentError("expected a positive square order or an mxkxn shape"))
+repetitions = parse(Int, get(ARGS, 2, "3"))
+blas_threads = parse(Int, get(ARGS, 3, "1"))
+operation = get(ARGS, 4, "all")
+repetitions >= 1 && blas_threads >= 1 || throw(ArgumentError("expected positive integers"))
+operation in ("all", "gemm", "gemv") || throw(ArgumentError("expected all, gemm, or gemv"))
 BLAS.set_num_threads(blas_threads)
 println("Julia ", VERSION, " / ", Threads.nthreads(), " Julia threads / ", BLAS.get_num_threads(), " BLAS threads")
-run_case(Float128, n, repetitions)
+run_case(Float128, dimensions..., repetitions, operation)
 for bits in (128, 256, 512)
     setprecision(BigFloat, bits) do
-        run_case(BigFloat, n, repetitions)
+        run_case(BigFloat, dimensions..., repetitions, operation)
     end
 end
