@@ -68,7 +68,8 @@ Return a named tuple `(x, converged, iterations, residual_norm)`.
 `max(atol, rtol*norm(b))`, with `rtol` defaulting to `sqrt(eps(T))` at the
 working precision. `restart` is capped by the system dimension and defaults
 to the workspace capacity when a workspace is supplied. For dense strided
-matrices and their real transposes, `threaded` controls matrix-vector products.
+matrices, their real transposes, and dense `Symmetric` wrappers, `threaded`
+controls matrix-vector products.
 `x` must have storage disjoint from `A` and `b`.
 """
 function gmres!(x::StridedVector{T}, A::AbstractMatrix{T}, b::AbstractVector{T};
@@ -78,7 +79,7 @@ function gmres!(x::StridedVector{T}, A::AbstractMatrix{T}, b::AbstractVector{T};
     Base.require_one_based_indexing(x, A, b)
     n = LinearAlgebra.checksquare(A)
     length(x) == length(b) == n || throw(DimensionMismatch("vector lengths must match the matrix dimension"))
-    _require_disjoint_output(x, A, b)
+    _krylov_require_disjoint_output(x, A, b)
     m = _gmres_restart(n, restart)
     maxiter >= 0 || throw(ArgumentError("maxiter must be nonnegative"))
     bits = _working_precision(T, precision)
@@ -99,7 +100,7 @@ end
 function _gmres_solve!(x, A, b, restart, maxiter, rtol, atol, threaded, workspace)
     T = eltype(x)
     rounding = _multiply_rounding(T)
-    threshold = iszero(rtol) ? atol : max(atol, _gmres_relative_threshold(b, rtol))
+    threshold = iszero(rtol) ? atol : max(atol, _krylov_relative_threshold(b, rtol))
     residual_norm = _gmres_residual!(workspace, A, x, b, threaded)
     iterations = 0
     breakdown_tolerance = 8eps(T)
@@ -117,32 +118,10 @@ function _gmres_solve!(x, A, b, restart, maxiter, rtol, atol, threaded, workspac
     return (; x, converged, iterations, residual_norm)
 end
 
-function _gmres_relative_threshold(b, rtol)
-    norm_b = LinearAlgebra.norm(b)
-    if isinf(norm_b)
-        scale = maximum(abs, b)
-        if isfinite(scale)
-            # Apply the tolerance before rescaling a finite vector whose norm overflowed.
-            return (rtol * scale) * sqrt(sum(value -> abs2(value / scale), b))
-        end
-    end
-    return rtol * norm_b
-end
-
-function _gmres_matvec!(y, A, x, α, β, workspace, threaded)
-    return LinearAlgebra.mul!(y, A, x, α, β)
-end
-
-function _gmres_matvec!(y, A::_DenseRealMatrix{T}, x::StridedVector{T}, α, β,
-                       workspace, threaded) where {T<:HighPrecision}
-    return gemv!(y, A, x, α, β; precision=workspace.precision, threaded,
-                 workspace=workspace.multiplication)
-end
-
 function _gmres_residual!(workspace, A, x, b, threaded)
     unit = one(eltype(x))
     copyto!(workspace.work, b)
-    _gmres_matvec!(workspace.work, A, x, -unit, unit, workspace, threaded)
+    _krylov_matvec!(workspace.work, A, x, -unit, unit, workspace, threaded)
     return LinearAlgebra.norm(workspace.work)
 end
 
@@ -152,15 +131,15 @@ function _gmres_cycle!(workspace, A, residual_norm, steps, threshold, breakdown_
     cs, sn = workspace.cosines, workspace.sines
     T = eltype(basis)
     first = view(basis, :, 1)
-    _gmres_copy!(first, workspace.work, rounding)
-    _gmres_normalize!(first, residual_norm, rounding)
+    _krylov_copy!(first, workspace.work, rounding)
+    _krylov_normalize!(first, residual_norm, rounding)
     g[1] = residual_norm
     for j in 1:steps
-        _gmres_matvec!(workspace.work, A, view(basis, :, j), one(T), zero(T), workspace, threaded)
+        _krylov_matvec!(workspace.work, A, view(basis, :, j), one(T), zero(T), workspace, threaded)
         original_norm = LinearAlgebra.norm(workspace.work)
         isfinite(original_norm) || return j - 1, j, true
         next = view(basis, :, j + 1)
-        _gmres_copy!(next, workspace.work, rounding)
+        _krylov_copy!(next, workspace.work, rounding)
         _gmres_orthogonalize!(next, basis, H, j, rounding)
         subdiagonal = LinearAlgebra.norm(next)
 
@@ -185,7 +164,7 @@ function _gmres_cycle!(workspace, A, residual_norm, steps, threshold, breakdown_
         if breakdown || abs(g[j + 1]) <= threshold || j == steps
             return j, j, false
         end
-        _gmres_normalize!(next, subdiagonal, rounding)
+        _krylov_normalize!(next, subdiagonal, rounding)
     end
     return 0, 0, true
 end
@@ -193,14 +172,14 @@ end
 function _gmres_orthogonalize!(next, basis, H, column, rounding)
     @inbounds for i in 1:column
         vector = view(basis, :, i)
-        projection = _gmres_dot(vector, next, rounding)
-        _gmres_axpy!(next, -projection, vector, rounding)
+        projection = _krylov_dot(vector, next, rounding)
+        _krylov_axpy!(next, -projection, vector, rounding)
         H[i, column] = projection
     end
     @inbounds for i in 1:column
         vector = view(basis, :, i)
-        correction = _gmres_dot(vector, next, rounding)
-        _gmres_axpy!(next, -correction, vector, rounding)
+        correction = _krylov_dot(vector, next, rounding)
+        _krylov_axpy!(next, -correction, vector, rounding)
         H[i, column] += correction
     end
     return nothing
@@ -217,68 +196,11 @@ function _gmres_update!(x, workspace, used, rounding)
         isfinite(y[j]) || return false
     end
     trial = view(workspace.basis, :, used + 1)
-    _gmres_copy!(trial, x, rounding)
+    _krylov_copy!(trial, x, rounding)
     @inbounds for j in 1:used
-        _gmres_axpy!(trial, y[j], view(workspace.basis, :, j), rounding)
+        _krylov_axpy!(trial, y[j], view(workspace.basis, :, j), rounding)
     end
     all(isfinite, trial) || return false
-    _gmres_save_iterate!(x, trial, workspace.precision, rounding)
+    _krylov_save_iterate!(x, trial, workspace.precision, rounding)
     return true
-end
-
-_gmres_copy!(dest, src, rounding) = copyto!(dest, src)
-function _gmres_copy!(dest::AbstractVector{BigFloat}, src, rounding)
-    @inbounds for i in eachindex(dest, src)
-        _mpfr_copy!(dest[i], src[i], rounding)
-    end
-    return nothing
-end
-
-_gmres_save_iterate!(dest, src, bits, rounding) = copyto!(dest, src)
-function _gmres_save_iterate!(dest::AbstractVector{BigFloat}, src, bits, rounding)
-    @inbounds for i in eachindex(dest, src)
-        # Solutions stay independent of the reusable mutable MPFR basis.
-        value = BigFloat(; precision=bits)
-        _mpfr_copy!(value, src[i], rounding)
-        dest[i] = value
-    end
-    return nothing
-end
-
-_gmres_dot(x, y, rounding) = LinearAlgebra.dot(x, y)
-function _gmres_dot(x::AbstractVector{BigFloat}, y, rounding)
-    value = zero(BigFloat)
-    @inbounds for i in eachindex(x, y)
-        _mpfr_fma!(value, x[i], y[i], value, rounding)
-    end
-    return value
-end
-
-function _gmres_axpy!(y, α, x, rounding)
-    @inbounds for i in eachindex(y, x)
-        y[i] += α * x[i]
-    end
-    return nothing
-end
-
-function _gmres_axpy!(y::AbstractVector{BigFloat}, α, x, rounding)
-    @inbounds for i in eachindex(y, x)
-        _mpfr_fma!(y[i], α, x[i], y[i], rounding)
-    end
-    return nothing
-end
-
-function _gmres_normalize!(x, norm, rounding)
-    @inbounds for i in eachindex(x)
-        x[i] /= norm
-    end
-    return nothing
-end
-
-function _gmres_normalize!(x::AbstractVector{BigFloat}, norm, rounding)
-    @inbounds for i in eachindex(x)
-        value = x[i]
-        _mpfr_divide!(value, value, norm, rounding)
-    end
-    return nothing
 end

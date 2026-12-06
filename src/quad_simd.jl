@@ -48,13 +48,22 @@ function _quad_scales(A, ::Val{BY_ROW}) where {BY_ROW}
 end
 
 function _quad_pack!(panel, A, rows, cols, scale, ::Val{BY_ROW}) where {BY_ROW}
+    digits = size(panel, 3)
+    low_digits = min(digits, 128 ÷ _QUAD_DIGIT_BITS)
     @inbounds for (local_j, j) in enumerate(cols), (local_i, i) in enumerate(rows)
         negative, significand, unit = _quad_components(A[i, j])
-        shift = scale[BY_ROW ? i : j] - unit
-        for digit in axes(panel, 3)
-            value = Float64((significand >> shift) & _QUAD_DIGIT_MASK)
+        shift = unit - scale[BY_ROW ? i : j]
+        low = significand << shift
+        for digit in 1:low_digits
+            value = Float64(low & _QUAD_DIGIT_MASK)
             panel[local_i, local_j, digit] = ifelse(negative, -value, value)
-            shift += _QUAD_DIGIT_BITS
+            low >>= _QUAD_DIGIT_BITS
+        end
+        if digits > low_digits
+            # The seventh digit starts two bits below the UInt128 boundary.
+            high = ifelse(shift > 0, significand >> (128 - shift), UInt128(0))
+            value = Float64((low | (high << (128 % _QUAD_DIGIT_BITS))) & _QUAD_DIGIT_MASK)
+            panel[local_i, local_j, digits] = ifelse(negative, -value, value)
         end
     end
     return panel

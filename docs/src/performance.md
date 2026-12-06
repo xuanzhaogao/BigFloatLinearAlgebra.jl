@@ -49,8 +49,19 @@ against Julia's generic multiplication.
 
 ```sh
 julia --project --threads=4 benchmark/multiply.jl 192 3 1
+julia --project --threads=4 benchmark/multiply.jl 512x256x128 3 1 gemv
 ```
 
-The arguments select the square matrix order, the number of measured
-repetitions, and the BLAS thread count. The script reports elapsed time and
-allocation bytes for each path with preallocated output.
+The first argument selects a square order or an `mxkxn` shape for an
+`m×k` matrix times a `k×n` matrix. The next two arguments select measured
+repetitions and BLAS threads. The optional final argument `gemm` or `gemv`
+limits the measurement to that operation. The script reports elapsed time
+and allocation bytes for each path with preallocated output.
+
+Compare time, allocation, and final residual over a fixed iteration budget
+for the two Krylov solvers on a 256-bit BigFloat symmetric positive-definite
+system.
+
+```sh
+julia --project --threads=4 benchmark/krylov.jl
+```

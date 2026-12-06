@@ -35,10 +35,22 @@ BigFloatLinearAlgebra.svdvals
 trsm!
 ```
 
+## Symmetric eigensystems
+
+```@docs
+BigFloatLinearAlgebra.eigen
+BigFloatLinearAlgebra.eigen!
+BigFloatLinearAlgebra.eigvals
+BigFloatLinearAlgebra.eigvals!
+```
+
 ## Iterative solves
 
 ```@docs
 GMRESWorkspace
 gmres
 gmres!
+CGWorkspace
+cg
+cg!
 ```

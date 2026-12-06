@@ -3,7 +3,7 @@
 BigFloatLinearAlgebra provides dense real CPU linear algebra for `BigFloat`
 and IEEE 754 binary128 (`Float128` from Quadmath.jl). Both types support GEMM,
 GEMV, LU, QR, Cholesky, SVD, triangular solves, symmetric rank updates, and
-restarted GMRES.
+restarted GMRES, symmetric eigensystems, and conjugate gradient.
 
 ## Installation
 
