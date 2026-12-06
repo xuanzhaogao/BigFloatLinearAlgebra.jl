@@ -1,0 +1,9 @@
+[deps]
+BigFloatLinearAlgebra = "461c71a5-2b2c-4aed-9654-844e342160bb"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+
+[sources]
+BigFloatLinearAlgebra = {path = ".."}
+
+[compat]
+Documenter = "1"
