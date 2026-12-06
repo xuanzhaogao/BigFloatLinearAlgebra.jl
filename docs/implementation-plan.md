@@ -1,0 +1,11 @@
+# High-precision dense linear algebra implementation plan
+
+The first release targets one-based dense real matrices on CPU. Both IEEE binary128 and Julia BigFloat use the same public interfaces. BigFloat operations accept a working precision in bits, defaulting to the caller's current BigFloat precision. Factorizations retain the precision used to compute them for subsequent solves.
+
+1. Add GEMM and GEMV in `src/multiply.jl` with tests in `test/multiply.jl`. Implement Julia-threaded output tiling and reusable MPFR scratch, with explicit output ownership and no changes to input scalars. Cover transposes, strided views, zero inner dimensions, alpha/beta, alias rejection and different BigFloat precisions. Expose `GemmWorkspace` for repeated GEMMs.
+2. Add a Float128 SIMD backend in `src/quad_simd.jl` with tests in `test/quad_simd.jl`. Split significands into bounded integer digits, use binary64 BLAS for exact per-band products, and reconstruct in Float128. Use scalar Float128 when the exponent spread or range exceeds the supported domain. Compare both paths with a higher-precision oracle, including cancellations and panel boundaries.
+3. Add partial-pivoted LU, Householder QR, Cholesky, triangular solve, symmetric rank update and SVD in `src/factorizations.jl`. Exercise factor reconstruction, solving multiple right-hand sides, least-squares residuals, singular inputs, SPD validation and both types. Reuse GEMM for trailing updates and GenericLinearAlgebra for the SVD.
+4. After GEMM and GEMV pass, add restarted GMRES in `src/gmres.jl` with a reusable Arnoldi workspace and true residual checks. Reuse GEMV on dense matrices. Cover restart, initial guess, breakdown and both types in `test/gmres.jl`.
+5. Document how to use each API and select threading and precision. On the workstation, run the package tests and benchmark GEMM and GEMV against the standard library. Measure time, allocations, and one- versus four-thread operation.
+
+The multiplier, SIMD backend and factorizations own separate files. The multiplier invokes a SIMD hook that may decline a product without writing the destination. The factorization and GMRES tests use the public multiply interfaces. This lets scalar, SIMD and numerical integration be verified separately.
